@@ -13,6 +13,7 @@
 <meta name="twitter:description" content="Analyze any GitHub profile with a retro terminal UI.">
 <title>SquareCircle Labs — Repo Analyzer</title>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <style>
   :root {
     --ta: #00ff88;
@@ -39,6 +40,12 @@
     min-height: 100vh;
     overflow-x: hidden;
   }
+  /* 3D Canvas */
+  #bg-canvas {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    z-index: 0; pointer-events: none;
+  }
+
   /* Scanline overlay */
   body::after {
     content: '';
@@ -53,7 +60,7 @@
      ═══════════════════════════════════════════════════════════ */
   #boot-screen {
     position: fixed; inset: 0; z-index: 1000;
-    background: var(--canvas);
+    background: rgba(10, 10, 10, 0.88);
     display: flex; flex-direction: column;
     font-size: 16px;
     transition: opacity 700ms ease-out;
@@ -116,7 +123,7 @@
      ═══════════════════════════════════════════════════════════ */
   #waiting-screen {
     position: fixed; inset: 0; z-index: 900;
-    background: var(--canvas);
+    background: rgba(10, 10, 10, 0.85);
     display: none; flex-direction: column;
     align-items: center; justify-content: center;
     gap: 20px;
@@ -161,6 +168,9 @@
   .waiting-frame {
     border: 1px solid #1a1a1a; padding: 28px 40px;
     display: flex; flex-direction: column; align-items: center; gap: 18px;
+    background: rgba(14, 14, 14, 0.9);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
   }
   .waiting-footer {
     position: fixed; bottom: 0; left: 0; right: 0;
@@ -174,12 +184,14 @@
      ═══════════════════════════════════════════════════════════ */
   #login-screen {
     position: fixed; inset: 0; z-index: 2000;
-    background: var(--canvas);
+    background: rgba(10, 10, 10, 0.85);
     display: flex; align-items: center; justify-content: center;
   }
   #login-screen.hidden { display: none; }
   .login-box {
-    background: var(--surface-1);
+    background: rgba(14, 14, 14, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--border);
     padding: 28px 32px;
     width: 420px;
@@ -478,6 +490,8 @@
 </style>
 </head>
 <body>
+
+<canvas id="bg-canvas"></canvas>
 
 <!-- ═══════════ LOGIN SCREEN ═══════════ -->
 <div id="login-screen">
@@ -1216,6 +1230,7 @@ function renderDashboard(data) {
       document.documentElement.style.setProperty('--ta-scanline', `rgba(${r},${g},${b},0.015)`);
       document.querySelectorAll('.theme-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      if (window._updateThreeColors) window._updateThreeColors();
     });
   });
 
@@ -1376,6 +1391,133 @@ async function fetchAndAnalyze() {
 // Enter key on inputs
 document.getElementById('inputUser').addEventListener('keydown', e => { if (e.key === 'Enter') startAnalysis(); });
 document.getElementById('inputToken').addEventListener('keydown', e => { if (e.key === 'Enter') startAnalysis(); });
+</script>
+
+<!-- ═══════════ THREE.JS BACKGROUND ═══════════ -->
+<script>
+(function() {
+  const canvas = document.getElementById('bg-canvas');
+  if (!canvas || typeof THREE === 'undefined') return;
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0a0a0a, 0.003);
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+  camera.position.z = 30;
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setClearColor(0x000000, 0);
+
+  // Read accent color from CSS
+  function getAccentColor() {
+    const hex = getComputedStyle(document.documentElement).getPropertyValue('--ta').trim();
+    return new THREE.Color(hex);
+  }
+
+  // Particles
+  const isMobile = window.innerWidth < 768;
+  const pCount = isMobile ? 400 : 1200;
+  const pGeo = new THREE.BufferGeometry();
+  const pos = new Float32Array(pCount * 3);
+  const origY = new Float32Array(pCount);
+  for (let i = 0; i < pCount * 3; i += 3) {
+    pos[i] = (Math.random() - 0.5) * 120;
+    pos[i+1] = (Math.random() - 0.5) * 70;
+    pos[i+2] = (Math.random() - 0.5) * 100;
+    origY[i/3] = pos[i+1];
+  }
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pMat = new THREE.PointsMaterial({
+    size: 0.12,
+    color: getAccentColor(),
+    transparent: true,
+    opacity: 0.5,
+  });
+  const particles = new THREE.Points(pGeo, pMat);
+  scene.add(particles);
+
+  // Wireframe cubes
+  const cubeGroup = new THREE.Group();
+  const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+  const cubeMat = new THREE.MeshBasicMaterial({
+    color: getAccentColor(),
+    wireframe: true,
+    transparent: true,
+    opacity: 0.12,
+  });
+  const cubeCount = isMobile ? 8 : 18;
+  for (let i = 0; i < cubeCount; i++) {
+    const cube = new THREE.Mesh(cubeGeo, cubeMat.clone());
+    // Push cubes to the sides — avoid the center content column
+    const side = Math.random() > 0.5 ? 1 : -1;
+    cube.position.set(
+      side * (25 + Math.random() * 35),
+      (Math.random() - 0.5) * 50,
+      (Math.random() - 0.5) * 60
+    );
+    cube.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+    const s = 1 + Math.random() * 5;
+    cube.scale.set(s, s, s);
+    cubeGroup.add(cube);
+  }
+  scene.add(cubeGroup);
+
+  // Mouse tracking
+  let mouseX = 0;
+  document.addEventListener('mousemove', e => {
+    mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+  });
+
+  // Animation
+  const clock = new THREE.Clock();
+  let currentColor = getAccentColor();
+
+  function animate() {
+    const t = clock.getElapsedTime();
+
+    // Particle wave
+    particles.rotation.y = t * 0.03;
+    const p = pGeo.attributes.position.array;
+    for (let i = 0; i < pCount; i++) {
+      const i3 = i * 3;
+      p[i3+1] = origY[i] + Math.sin(t + p[i3] * 0.08 + p[i3+2] * 0.08) * 1.5;
+    }
+    pGeo.attributes.position.needsUpdate = true;
+
+    // Cube rotation + float
+    cubeGroup.children.forEach((cube, i) => {
+      cube.rotation.x += 0.003 * (i % 2 === 0 ? 1 : -1);
+      cube.rotation.y += 0.004;
+      cube.position.y += Math.sin(t * 0.5 + i) * 0.015;
+    });
+
+    // Subtle camera response to mouse
+    camera.position.x += (mouseX * 3 - camera.position.x) * 0.02;
+    camera.rotation.y = -(mouseX * 0.0002);
+
+    // Scroll parallax
+    const sy = window.scrollY || 0;
+    camera.position.y = -(sy * 0.003);
+
+    renderer.render(scene, camera);
+    requestAnimationFrame(animate);
+  }
+  animate();
+
+  // Resize
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // Theme color sync — update particles + cubes when theme changes
+  window._updateThreeColors = function() {
+    const c = getAccentColor();
+    pMat.color.copy(c);
+    cubeGroup.children.forEach(cube => { cube.material.color.copy(c); });
+  };
+})();
 </script>
 </body>
 </html>
