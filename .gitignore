@@ -1,0 +1,9 @@
+.env
+node_modules/
+*.backup*
+update.ts
+run-update.bat
+publish.bat
+token.md
+preview_*
+Taylors_Repo.html
