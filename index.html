@@ -946,17 +946,23 @@ function renderDashboard(data) {
     monthMap[key] = (monthMap[key] || 0) + 1;
   });
   const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  const monthLabels = [];
-  const monthCounts = [];
+  const allMonthLabels = [];
+  const allMonthCounts = [];
   const fd = new Date(firstDate);
   const cur = new Date(fd.getFullYear(), fd.getMonth(), 1);
   const now = new Date();
   while (cur <= now) {
     const key = `${cur.getFullYear()}-${String(cur.getMonth()+1).padStart(2,'0')}`;
-    monthLabels.push(`${monthNames[cur.getMonth()]} ${String(cur.getFullYear()).slice(2)}`);
-    monthCounts.push(monthMap[key] || 0);
+    allMonthLabels.push(`${monthNames[cur.getMonth()]} ${String(cur.getFullYear()).slice(2)}`);
+    allMonthCounts.push(monthMap[key] || 0);
     cur.setMonth(cur.getMonth() + 1);
   }
+  // Cap to last 24 months so bars don't overflow
+  const MAX_MONTHS = 24;
+  const monthStart = Math.max(allMonthLabels.length - MAX_MONTHS, 0);
+  const monthLabels = allMonthLabels.slice(monthStart);
+  const monthCounts = allMonthCounts.slice(monthStart);
+  const priorRepos = allMonthCounts.slice(0, monthStart).reduce((a, b) => a + b, 0);
 
   // AI frameworks
   const aiNames = ['Gemini API','OpenAI SDK','Vercel AI SDK','Anthropic SDK'];
@@ -994,7 +1000,7 @@ function renderDashboard(data) {
 
       <div class="charts-row">
         <div class="panel">
-          <div class="chart-title">REPOS CREATED BY MONTH</div>
+          <div class="chart-title">REPOS CREATED BY MONTH${allMonthLabels.length > MAX_MONTHS ? ' (LAST 24 MONTHS)' : ''}</div>
           <div class="chart-wrap">
             <div class="chart-scanline"></div>
             <div class="bar-chart" id="dMonthly"></div>
@@ -1091,7 +1097,7 @@ function renderDashboard(data) {
   const maxM = Math.max(...monthCounts, 1);
   const mc = document.getElementById('dMonthly');
   const ml = document.getElementById('dMonthlyLabels');
-  let cumRepos = 0;
+  let cumRepos = priorRepos;
   monthCounts.forEach((v, i) => {
     cumRepos += v;
     const bar = document.createElement('div');
@@ -1121,10 +1127,13 @@ function renderDashboard(data) {
     ml.appendChild(lbl);
   });
 
-  // ── Weekly chart ──
+  // ── Weekly chart — cap to last 52 weeks ──
   const wc = document.getElementById('dWeekly');
-  const maxW = Math.max(...weeklyHours.map(w => w.hours), 1);
-  weeklyHours.forEach((w, i) => {
+  const MAX_WEEKS = 52;
+  const weekStart = Math.max(weeklyHours.length - MAX_WEEKS, 0);
+  const displayWeeks = weeklyHours.slice(weekStart);
+  const maxW = Math.max(...displayWeeks.map(w => w.hours), 1);
+  displayWeeks.forEach((w, i) => {
     const bar = document.createElement('div');
     const pct = w.hours / maxW;
     bar.className = 'bar o' + (w.hours === 0 ? '1' : pct < 0.3 ? '2' : pct < 0.55 ? '3' : pct < 0.8 ? '4' : '5');
